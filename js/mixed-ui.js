@@ -106,7 +106,7 @@
       <p class="tiny">${esc(rule)}</p>
       <div class="mixopts" role="radiogroup">${offered.map((c) => `<label class="mixopt"><input type="radio" name="mixPick" value="${esc(c.id)}" ${c.id === cur ? "checked" : ""}>
           <span><b>${esc(c.name)}</b>${c.id === B.id ? ` <span class="tag manual">ORIGINAL FULL SIZE — reset</span>` : ""}${c.sandbox ? ` <span class="tag estimated">SANDBOX</span>` : ""}<br>
-          <small>${c.wMm}×${c.hMm} mm · ${c.pxW}×${c.pxH} px${c.kg != null ? ` · ${c.kg} kg` : ""}${c.powerChainUnknown ? " · power-chain limit not published (needs Absen)" : ""}${c.chain110 != null ? ` · ${c.chain110} per daisy chain @110 V / ${c.chain220} @220 V` : ""}</small></span></label>`).join("")}</div>
+          <small>${c.wMm}×${c.hMm} mm · ${c.pxW}×${c.pxH} px${c.kg != null ? ` · ${c.kg} kg` : ""}${c.powerChainUnknown ? " · power chain uses the full-size cabinet count; circuit load is its share of a full cabinet" : ""}${c.chain110 != null ? ` · ${c.chain110} per daisy chain @110 V / ${c.chain220} @220 V` : ""}</small></span></label>`).join("")}</div>
       ${offered.length < 2 ? `<p class="warn">No smaller cabinet of this product fits a changed ${axis === "col" ? "column" : "row"}.</p>` : ""}
       ${excluded.length ? `<details class="mixexcl"><summary>Not offered (${excluded.length})</summary><ul>${excluded.map((x) => `<li><b>${esc(x.cab.name)}</b> — ${esc(x.why)}</li>`).join("")}</ul></details>` : ""}
       <div class="mixdlgbtns"><button class="pill" id="mixDlgCancel">Cancel</button><button class="pill primary" id="mixDlgApply">Apply to ${list.length} ${what}</button></div>`;
@@ -149,7 +149,7 @@
       <div><span>Smaller cabinets</span><b>${Object.keys(L.counts).filter((id) => id !== r.cab.id).map((id) => { const c = App.cat.cabinets.find((x) => x.id === id); return `${L.counts[id]} × ${esc(c.name)} (${c.wMm}×${c.hMm})`; }).join("<br>") || "0"}</b></div>
       <div><span>Total for pricing</span><b>${S.cabinets} cabinets (small = full price)</b></div>
       <div><span>Changed</span><b>${[].concat(L.changedCols.map((c) => "C" + c), L.changedRows.map((x) => "R" + x)).join(", ")}</b></div></div>
-      ${unv ? `<p class="warn mixunv">⚠ POWER RESULT UNAVAILABLE for ${unv} run(s) — ${esc(r.power.unknownCabs.join(", "))}: Absen has not published a cabinets-per-power-cable limit. Those runs and their circuits are placeholders; needs Absen confirmation.</p>` : ""}
+      
       <ul>${M.notes.map((n) => `<li class="tiny">${esc(n)}</li>`).join("")}</ul></div>`;
   };
   UI.legendExtra = function (App) {
@@ -161,7 +161,7 @@
     const ids = Object.keys(r.mixed.layout.counts).filter((id) => id !== r.cab.id);
     return `<h3>Smaller cabinets used (mixed sizes)</h3><table><tr><th>Cabinet</th><th>mm</th><th>px</th><th>Weight</th><th>Power</th><th>Power chain</th><th>Notes</th></tr>${ids.map((id) => { const c = App.cat.cabinets.find((x) => x.id === id);
       const pw = c.wMax != null ? `${c.wMax} W max` : `${c.wM2Max}/${c.wM2Avg} W/m²`;
-      const chain = c.chain110 != null ? `${c.chain110} @110 V / ${c.chain220} @220 V (${c.chainSrc || "manual"})` : "UNAVAILABLE — not published by Absen";
+      const chain = c.chain110 != null ? `${c.chain110} @110 V / ${c.chain220} @220 V (${c.chainSrc || "manual"})` : "Same cabinet count as the full-size cabinet; circuit load is its share of a full cabinet";
       return `<tr><td>${esc(c.name)}${c.sandbox ? ' <span class="tag estimated">SANDBOX</span>' : ""}</td><td>${c.wMm}×${c.hMm}</td><td>${c.pxW}×${c.pxH}</td><td>${c.kg != null ? c.kg + " kg" : "—"}</td><td>${pw}</td><td>${chain}</td><td><small>${esc(c.sandboxNote || c.runNote || "")}</small></td></tr>`; }).join("")}</table>`;
   };
 })();

@@ -2,10 +2,9 @@
  * Data: same routing as calc.js (vertical, bottom-left start, whole columns per port when they fit, else balanced vertical
  *   segments; or one serpentine), but port capacity is counted in PIXELS of the actual cabinets (≤ min(NovaStar port, 655,360 px)),
  *   because a 240×540 panel carries a quarter of the 960×540 panel's pixels.
- * Power: chain geometry = calc.js chainOrder with the FULL-SIZE cabinet's cabinets-per-cable cap counted per cabinet POSITION
- *   (existing chain logic). Loads and circuits use each cabinet's own wattage. Absen has not published a cabinets-per-cable
- *   figure for its small panels, so any run containing one is flagged "power chain limit UNAVAILABLE — needs Absen confirmation".
- *   Joining a small panel into a full-size panel's power/data chain is an UNVERIFIED planner assumption. */
+ * Power: a power chain may hold the same NUMBER of cabinets as the full-size cabinet's cabinets-per-cable cap, counting each
+ *   smaller cabinet as one cabinet (Chas, 2026-12-08). Circuit capacity counts each cabinet as its share of a full cabinet's
+ *   power (cabinet load ÷ full-size cabinet load). A chain is split only if its combined load exceeds one circuit. */
 (function (root) {
   "use strict";
   const Calc = (typeof module !== "undefined" && module.exports) ? require("./calc.js") : root.IVSCalc;
@@ -95,18 +94,34 @@
     const loadOf = (cab) => { const d = dOf(cab); return opts.absenFactor ? d.maxW * E.absenCoef / E.absenPF : d.maxW; };
     const circuitLimit = opts.circuitBasis === "max" ? E.circuitWMax : E.circuitW;
     const capCircuit = Math.floor(circuitLimit / loadOf(base));
-    const runCap = Math.min(dBase.runCap, capCircuit);
     const unknownCabs = [...new Set(Object.values(L.cell).filter((c) => c.powerChainUnknown).map((c) => c.name))];
+    const assumedSameChain = unknownCabs.length > 0;
+    // Same cabinet COUNT on a power chain as the full-size cabinet. Do not shorten the chain just because
+    // the full-size circuit capacity is a smaller cabinet count: smaller cabinets count as a fraction of a full cabinet.
+    const runCap = assumedSameChain ? dBase.runCap : Math.min(dBase.runCap, capCircuit);
     const limitedByBase = dBase.runCap <= capCircuit
       ? (dBase.runSrc !== "manual" ? "estimated run limit" : (E.high && E.volts !== 220 ? `manual run limit (Absen ${dBase.run220} @220 V × ${E.volts}/220)` : "manual run limit"))
       : `${E.breakerA} A circuit capacity`;
-    const raw = Calc.chainOrder(cols, rows, runCap, opts.fillMode);
+    let raw = Calc.chainOrder(cols, rows, runCap, opts.fillMode);
+    if (assumedSameChain) {
+      const split = [];
+      raw.forEach((cells) => {
+        let curCells = [], load = 0;
+        cells.forEach((cell) => {
+          const w = loadOf(cabAt(cell));
+          if (curCells.length && load + w > circuitLimit + 1e-9) { split.push(curCells); curCells = []; load = 0; }
+          curCells.push(cell); load += w;
+        });
+        if (curCells.length) split.push(curCells);
+      });
+      raw = split;
+    }
     const runs = [], circuits = []; let cur = null;
     raw.forEach((cells) => {
       const cabs = cells.map(cabAt), load = cabs.reduce((a, c) => a + loadOf(c), 0);
       if (!cur || cur.runs.length >= E.maxRunsPerCircuit || cur.load + load > circuitLimit + 1e-9) { cur = { index: circuits.length + 1, runs: [], load: 0, maxW: 0, avgW: 0, cabs: 0 }; circuits.push(cur); }
       const letter = LETTERS[cur.runs.length];
-      const unverified = cabs.some((c) => c.powerChainUnknown);
+      const unverified = false;
       const run = { id: runs.length, circuit: cur.index, letter, label: `CKT ${cur.index}${letter}`, cells,
         maxW: cabs.reduce((a, c) => a + dOf(c).maxW, 0), avgW: cabs.reduce((a, c) => a + dOf(c).avgW, 0), load, unverified };
       cur.runs.push(run.id); cur.load += load; cur.maxW += run.maxW; cur.avgW += run.avgW; cur.cabs += cells.length; if (unverified) cur.unverified = true;
@@ -114,12 +129,18 @@
     });
     circuits.forEach((k) => { k.amps = k.load / E.volts; k.pctBreaker = k.amps / E.breakerA; k.receptacle = k.runs.length <= 1 ? "Single" : k.runs.length === 2 ? "Duplex" : "Quad"; });
     const nUnv = runs.filter((r) => r.unverified).length;
-    const limitedBy = nUnv ? `${limitedByBase} for ${base.name}; ${nUnv} run(s) with ${unknownCabs.join(", ")}: power chain limit UNAVAILABLE — needs Absen confirmation` : limitedByBase;
+    const share = (cab) => loadOf(cab) / loadOf(base);
+    const shareText = unknownCabs.map((name) => {
+      const cab = Object.values(L.cell).find((c) => c.name === name);
+      return `${name} = ${share(cab).toFixed(2)} of a full ${base.name}`;
+    }).join("; ");
+    const limitedBy = assumedSameChain
+      ? `${limitedByBase} for ${base.name}; power chains use the same cabinet count (${runCap}). Circuit capacity counts each smaller cabinet as its share of a full cabinet${shareText ? ": " + shareText : ""}.`
+      : limitedByBase;
     const power = { loadPer: loadOf(base), circuitLimit, capCircuit, runCap, limitedBy, runs, circuits, volts: E.volts, breakerA: E.breakerA, runLabel: dBase.runLabel, runSrc: dBase.runSrc,
       unverifiedRuns: nUnv, unknownCabs };
-    if (nUnv) {
-      warnings.push(`POWER RESULT UNAVAILABLE for ${nUnv} of ${runs.length} runs: Absen has not published a cabinets-per-power-cable limit for ${unknownCabs.join(", ")}. Runs are drawn with the ${base.name} limit (${runCap} cabinet positions per run) only as a placeholder geometry; circuit loads use each cabinet's datasheet watts. Needs Absen confirmation before use.`);
-      notes.push("POWER (assumption, not verified by Absen): small panels join the full-size panels' power chains in the stock column order.");
+    if (assumedSameChain) {
+      notes.push(`POWER (assumed): a power chain holds the same number of cabinets as ${base.name} (${runCap}), counting each smaller cabinet as one. A circuit is loaded by each cabinet's share of a full ${base.name}${shareText ? " (" + shareText + ")" : ""}.`);
     }
 
     /* ---- summary ---- */
