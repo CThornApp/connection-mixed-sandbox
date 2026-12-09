@@ -50,6 +50,58 @@
     download(blob, name); app.toast && app.toast("Saved " + name);
   }
 
+
+  /* Absen bill of materials. Product names only (NX1.8, KLCOB1.2 V2), no manufacturer part numbers.
+     Line shape matches the Samsung BOM: "qty x item - note". */
+  function absenBom(app) {
+    const r = app.res, S = r.summary, cat = app.cat;
+    const items = [];
+    const counts = (r.mixed && r.mixed.layout && r.mixed.layout.counts) ? r.mixed.layout.counts : null;
+    const ids = counts ? Object.keys(counts) : [r.cab.id];
+    ids.forEach((id) => {
+      const cab = cat.cabinets.find((c) => c.id === id) || r.cab;
+      const qty = counts ? counts[id] : S.cabinets;
+      const size = counts && id !== r.cab.id ? ` - ${cab.wMm}x${cab.hMm} mm` : "";
+      items.push({ qty, item: `${cab.name} cabinet${size}`, note: "" });
+    });
+    const ctrl = r.ctrl;
+    if (ctrl && S.controllers) {
+      const units = S.units != null ? S.units : S.controllers;
+      if (ctrl.modular) {
+        items.push({ qty: units, item: `NovaStar ${ctrl.unitName || ctrl.name}`, note: "" });
+        items.push({ qty: S.controllers, item: `NovaStar ${ctrl.cardName || "output card"}`, note: "" });
+      } else {
+        items.push({ qty: units, item: `NovaStar ${ctrl.name}`, note: "" });
+      }
+    }
+    const series = String(r.cab.series || "");
+    const dataName = /KLCOB/.test(series) ? "KLCOB V2 main data cable 20 m" : "Universal main data cable 20 m";
+    if (S.dataRuns != null) items.push({ qty: S.dataRuns, item: dataName, note: "One per data home run" });
+    const chains = (r.data && r.data.chains) ? r.data.chains.length : null;
+    const cabCount = counts ? Object.values(counts).reduce((a, b) => a + b, 0) : S.cabinets;
+    if (chains != null) items.push({ qty: Math.max(0, cabCount - chains), item: "Data cable cabinet to cabinet", note: "Inter-cabinet data jumpers" });
+    let pwrName = "Main power cable";
+    if (/^NX/.test(series)) pwrName = "A27/NX/CL main power cable";
+    else if (/K V3/.test(series) || /KLCOB Pro/.test(series)) pwrName = "Main power cable 5 m";
+    if (S.powerRuns != null) items.push({ qty: S.powerRuns, item: pwrName, note: `One per power home run - ${S.circuits} x ${r.power.breakerA} A circuits @ ${r.power.volts} V` });
+    const runs = (r.power && r.power.runs) ? r.power.runs.length : null;
+    if (runs != null) items.push({ qty: Math.max(0, cabCount - runs), item: "Power extension cable cabinet to cabinet", note: "Inter-cabinet power jumpers" });
+    return items;
+  }
+
+  /* PDF BOM lines use product names only. Drop Samsung LH model codes and other manufacturer part numbers. */
+  function bomItemText(item) {
+    return String(item || "")
+      .replace(/\s*\((?:LH[0-9A-Z]+|BN[0-9A-Z-]+|CY-[A-Z0-9]+|[ABDF][0-9]{4}-[0-9]-[0-9]{2})\)/g, "")
+      .replace(/\s*-\s*BN[0-9A-Z-]+\.?/g, "")
+      .replace(/\bBN[0-9A-Z-]+\.?/g, "")
+      .replace(/\bCY-[A-Z0-9]+\b/g, "")
+      .replace(/\s{2,}/g, " ")
+      .replace(/\s+-\s*$/g, "")
+      .replace(/\s+\./g, ".")
+      .trim();
+  }
+
   function summaryLinesSam(app) {
     const r = app.res, S = r.summary, P = r.power, D = r.data, C = P.configurator;
     return [
@@ -221,10 +273,12 @@
     ].map((l) => l.replace(/[–—]/g, "-").replace(/[^\x20-\x7E]/g, ""));
     lines.forEach((l) => { y += 12; if (y > PH - 30) y = newPage(app.mode, "WALL SPECS (cont.)") + 10; doc.text(l, M, y); });
     y += 18; doc.setFont("helvetica", "bold"); doc.text("Official documents", M, y); doc.setFont("helvetica", "normal");
-    if (r.brand === "samsung") {
-      y += 22; if (y > PH - 120) y = newPage(app.mode, "BILL OF MATERIALS") + 10;
-      doc.setFont("helvetica", "bold"); doc.text("Samsung cabling bill of materials", M, y); doc.setFont("helvetica", "normal");
-      r.bom.forEach((b) => { y += 11; if (y > PH - 30) y = newPage(app.mode, "BILL OF MATERIALS (cont.)") + 10; doc.text(pdfSafe(`${b.qty} x ${b.item}${b.note ? "  -  " + b.note : ""}`).replace(/[^\x20-\x7E]/g, "").slice(0, 170), M, y); });
+    {
+      // Same BOM page for every manufacturer: page title, line shape, and placement match Samsung.
+      const bom = r.brand === "samsung" ? (r.bom || []) : absenBom(app);
+      y = newPage(app.mode, "BILL OF MATERIALS") + 10; // BOM is always its own page, for every manufacturer
+      doc.setFont("helvetica", "bold"); doc.text(r.brand === "samsung" ? "Samsung cabling bill of materials" : "Absen cabling bill of materials", M, y); doc.setFont("helvetica", "normal");
+      bom.forEach((b) => { y += 11; if (y > PH - 30) y = newPage(app.mode, "BILL OF MATERIALS (cont.)") + 10; doc.text(pdfSafe(`${b.qty} x ${bomItemText(b.item)}${b.note ? "  -  " + bomItemText(b.note) : ""}`).replace(/[^\x20-\x7E]/g, "").slice(0, 170), M, y); });
       y += 8;
     }
     [...r.cab.sources, r.ctrl.source].forEach((k) => { const s = app.cat.sources[k]; if (!s) return; y += 11; if (y > PH - 30) y = newPage(app.mode, "DOCUMENTS (cont.)") + 10; doc.setTextColor(30, 90, 200); doc.textWithLink(s.title.replace(/[^\x20-\x7E]/g, "-"), M, y, { url: s.url }); doc.setTextColor(0); });
