@@ -240,7 +240,7 @@
       const hdr = (yy) => { doc.setFont("helvetica", "bold"); doc.setFontSize(8); doc.setTextColor(100); t.head.forEach((h, i) => doc.text(h, xs[i], yy)); doc.setTextColor(0); doc.setFont("helvetica", "normal"); };
       hdr(y); y += 4;
       t.rows.forEach((row) => {
-        y += 13; if (y > PH - 30) { y = newPage(mode, mode === "data" ? "DATA LEGEND (cont.)" : "POWER LEGEND (cont.)") + 10; hdr(y); y += 17; }
+        y += 13; if (y > PH - 30) { y = newPage(mode, mode === "data" ? "DATA LEGEND" : "POWER LEGEND") + 10; hdr(y); y += 17; }
         doc.setFillColor(...hex(row.color)); doc.rect(M, y - 8, 9, 9, "F");
         doc.setFontSize(8); row.cells.forEach((v, i) => doc.text(String(v), xs[i], y));
       });
@@ -271,17 +271,17 @@
       ...doc.splitTextToSize("Data rule: " + pdfSafe(r.cab.dataNote), PW - 2 * M),
       ...r.warnings.map((w) => "NOTE: " + w)
     ].map((l) => l.replace(/[–—]/g, "-").replace(/[^\x20-\x7E]/g, ""));
-    lines.forEach((l) => { y += 12; if (y > PH - 30) y = newPage(app.mode, "WALL SPECS (cont.)") + 10; doc.text(l, M, y); });
+    lines.forEach((l) => { y += 12; if (y > PH - 30) y = newPage(app.mode, "WALL SPECS SUMMARY") + 10; doc.text(l, M, y); });
     y += 18; doc.setFont("helvetica", "bold"); doc.text("Official documents", M, y); doc.setFont("helvetica", "normal");
     {
       // Same BOM page for every manufacturer: page title, line shape, and placement match Samsung.
       const bom = r.brand === "samsung" ? (r.bom || []) : absenBom(app);
       y = newPage(app.mode, "BILL OF MATERIALS") + 10; // BOM is always its own page, for every manufacturer
       doc.setFont("helvetica", "bold"); doc.text(r.brand === "samsung" ? "Samsung cabling bill of materials" : "Absen cabling bill of materials", M, y); doc.setFont("helvetica", "normal");
-      bom.forEach((b) => { y += 11; if (y > PH - 30) y = newPage(app.mode, "BILL OF MATERIALS (cont.)") + 10; doc.text(pdfSafe(`${b.qty} x ${bomItemText(b.item)}${b.note ? "  -  " + bomItemText(b.note) : ""}`).replace(/[^\x20-\x7E]/g, "").slice(0, 170), M, y); });
+      bom.forEach((b) => { y += 11; if (y > PH - 30) y = newPage(app.mode, "BILL OF MATERIALS") + 10; doc.text(pdfSafe(`${b.qty} x ${bomItemText(b.item)}${b.note ? "  -  " + bomItemText(b.note) : ""}`).replace(/[^\x20-\x7E]/g, "").slice(0, 170), M, y); });
       y += 8;
     }
-    [...r.cab.sources, r.ctrl.source].forEach((k) => { const s = app.cat.sources[k]; if (!s) return; y += 11; if (y > PH - 30) y = newPage(app.mode, "DOCUMENTS (cont.)") + 10; doc.setTextColor(30, 90, 200); doc.textWithLink(s.title.replace(/[^\x20-\x7E]/g, "-"), M, y, { url: s.url }); doc.setTextColor(0); });
+    [...r.cab.sources, r.ctrl.source].forEach((k) => { const s = app.cat.sources[k]; if (!s) return; y += 11; if (y > PH - 30) y = newPage(app.mode, "BILL OF MATERIALS") + 10; doc.setTextColor(30, 90, 200); doc.textWithLink(s.title.replace(/[^\x20-\x7E]/g, "-"), M, y, { url: s.url }); doc.setTextColor(0); });
     // Diagrams + legends
     for (const mode of ["data", "power"]) {
       y = newPage(mode, mode === "data" ? "DATA WIRING DIAGRAM" : `POWER WIRING DIAGRAM (${(r.power && r.power.volts) || 120} VAC ${(r.power && r.power.breakerA) || 20} A)`);
@@ -292,12 +292,12 @@
       y = newPage(mode, mode === "data" ? "DATA LEGEND" : "POWER LEGEND");
       if (mode === "data" && r.brand === "samsung") {
         doc.setFont("helvetica", "bold"); doc.setFontSize(10); doc.text("S-Boxes and I/G cards", M, y); doc.setFont("helvetica", "normal"); doc.setFontSize(8.5);
-        r.data.controllers.forEach((k) => { y += 12; doc.text(pdfSafe(`S-Box ${k.index}: Samsung ${r.ctrl.name} - ${k.ports.length}/${r.ctrl.ports} ports -> I/G ${k.ports.map((id) => r.data.chains[id].igLabel).join(", ")} - region ${k.regionW}x${k.regionH}`), M, y); if (y > PH - 40) y = newPage(mode, "DATA LEGEND (cont.)"); });
+        r.data.controllers.forEach((k) => { y += 12; doc.text(pdfSafe(`S-Box ${k.index}: Samsung ${r.ctrl.name} - ${k.ports.length}/${r.ctrl.ports} ports -> I/G ${k.ports.map((id) => r.data.chains[id].igLabel).join(", ")} - region ${k.regionW}x${k.regionH}`), M, y); if (y > PH - 40) y = newPage(mode, "DATA LEGEND"); });
         y += 12; doc.text(pdfSafe(`I/G card: ${r.data.ig.type.name} - SKU ${r.data.ig.type.sku}. DIP switches: ${r.data.ig.type.dipSwitches ? "see app" : "none shown in Samsung manual"}.`).replace(/[^\x20-\x7E]/g, ""), M, y);
         y += 22;
       } else if (mode === "data" && r.data.controllers) {
         doc.setFont("helvetica", "bold"); doc.setFontSize(10); doc.text("Controllers", M, y); doc.setFont("helvetica", "normal"); doc.setFontSize(8.5);
-        r.data.controllers.forEach((k) => { y += 12; doc.text(`${r.ctrl.modular ? "CARD" : "CTRL"} ${k.index}: NovaStar ${r.ctrl.modular ? `${r.ctrl.unitName} ${Math.ceil(k.index / r.ctrl.cardsPerUnit)} / ${r.ctrl.cardName}` : r.ctrl.name} - ${k.ports.length}/${r.ctrl.ports} ports - ${fmt(k.px)} px (${fmt(k.pct * 100, 1)}% of ${fmt(r.ctrl.maxPx)}) - region ${k.regionW}x${k.regionH}`, M, y); if (y > PH - 40) y = newPage(mode, "DATA LEGEND (cont.)"); });
+        r.data.controllers.forEach((k) => { y += 12; doc.text(`${r.ctrl.modular ? "CARD" : "CTRL"} ${k.index}: NovaStar ${r.ctrl.modular ? `${r.ctrl.unitName} ${Math.ceil(k.index / r.ctrl.cardsPerUnit)} / ${r.ctrl.cardName}` : r.ctrl.name} - ${k.ports.length}/${r.ctrl.ports} ports - ${fmt(k.px)} px (${fmt(k.pct * 100, 1)}% of ${fmt(r.ctrl.maxPx)}) - region ${k.regionW}x${k.regionH}`, M, y); if (y > PH - 40) y = newPage(mode, "DATA LEGEND"); });
         y += 22;
       }
       if (mode === "power") {
