@@ -67,11 +67,16 @@
       ["Configurator min circuits (ref.)", `110V ${C.v110.circuits} / 208V ${C.v208.circuits} / 230V-13A ${C.v230x13.circuits} / 230V-16A ${C.v230x16.circuits}`]
     ].map(([k, v]) => [k, pdfSafe(v)]);
   }
-  function summaryLines(app) { // SANDBOX: mixed walls list full-size and smaller cabinets separately
+  function summaryLines(app) { // PDF keeps the stock label set and order, including for mixed walls
     const lines = summaryLinesStock(app), r = app.res;
-    if (!r.mixed) return lines;
-    lines[0] = ["Cabinets", pdfSafe(`${r.summary.cabinets} entered as ${r.cfg.cols} x ${r.cfg.rows} = ${r.mixed.sizeUnits} full-cabinet units: ${r.mixed.text}`)];
-    lines.splice(1, 0, ["Mixed sizes", pdfSafe(`SANDBOX prototype. Full-size ${r.summary.fullCabinets}, smaller ${r.summary.smallCabinets}.${r.power.unverifiedRuns ? ` POWER UNAVAILABLE for ${r.power.unverifiedRuns} run(s): no published Absen chain limit for ${r.power.unknownCabs.join(", ")}.` : ""}`)]);
+    if (!r.mixed || !r.power) return lines;
+    // The circuits value sits on one line. Keep the same shape as the stock line so it does not run off the page.
+    const i = lines.findIndex(([k]) => /circuits @/.test(k));
+    if (i >= 0 && r.brand !== "samsung") {
+      const S = r.summary;
+      const why = String(r.power.limitedBy || "").split(";")[0];
+      lines[i] = [lines[i][0], pdfSafe(`${S.circuits} (${S.powerRuns} power home runs, max ${r.power.runCap} cabinets/run - ${why})`)];
+    }
     return lines;
   }
   function summaryLinesStock(app) {
@@ -112,7 +117,6 @@
         ? `Samsung ${r.cab.name}  ${r.cfg.cols}x${r.cfg.rows}  |  ${r.summary.ctrlLabel} (${r.ctrl.trunk})  |  ${r.data.ig.count} I/G cards  |  FRONT VIEW - looking at display face`
         : `Absen ${r.cab.name}  ${r.cfg.cols}x${r.cfg.rows}  |  NovaStar ${r.ctrl.name}  |  FRONT VIEW - looking at display face  |  vertical routing from bottom-left`
     };
-    if (r.mixed) h.l3 += `  |  MIXED SIZES ${r.mixed.sizeUnits} (SANDBOX)`;
     return h;
   }
 
