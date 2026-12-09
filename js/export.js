@@ -18,6 +18,54 @@
     });
   }
 
+  function loadImage(src) {
+    return new Promise((resolve, reject) => {
+      const img = new Image();
+      img.onload = () => resolve(img);
+      img.onerror = () => reject(new Error("Could not rasterise diagram"));
+      img.src = src;
+    });
+  }
+
+  /* PDF drawings stay sharp when zoomed: size the raster so the smallest label is about 11 px.
+     Render in tiles under 2048 px so phone browsers are not asked for one huge canvas. */
+  function diagramRasterWidth(svgStr) {
+    const m = svgStr.match(/viewBox="0 0 ([\d.]+) ([\d.]+)"/);
+    const vw = +m[1];
+    const sizes = [...svgStr.matchAll(/font-size="([\d.]+)"/g)].map((x) => +x[1]).filter((n) => n > 0);
+    const minFs = sizes.length ? Math.min(...sizes) : 0;
+    const needed = minFs ? Math.ceil(11 * vw / minFs) : 12000;
+    return Math.max(3000, Math.min(needed, 20000));
+  }
+
+  async function svgToDiagramTiles(svgStr, pxW, tileMax = 2048) {
+    const m = svgStr.match(/viewBox="0 0 ([\d.]+) ([\d.]+)"/);
+    const vw = +m[1], vh = +m[2];
+    const W = Math.round(pxW), H = Math.max(1, Math.round(pxW * vh / vw));
+    const base = svgStr.includes("preserveAspectRatio=") ? svgStr : svgStr.replace("<svg ", '<svg preserveAspectRatio="none" ');
+    const list = [];
+    for (let y = 0; y < H; y += tileMax) {
+      for (let x = 0; x < W; x += tileMax) {
+        const tw = Math.min(tileMax, W - x);
+        const th = Math.min(tileMax, H - y);
+        const sx = (x / W) * vw, sy = (y / H) * vh, sw = (tw / W) * vw, sh = (th / H) * vh;
+        let part = base.replace(/viewBox="0 0 [\d.]+ [\d.]+"/, `viewBox="${sx} ${sy} ${sw} ${sh}"`);
+        part = part.replace(/width="[\d.]+" height="[\d.]+"/, `width="${tw}" height="${th}"`);
+        const img = await loadImage("data:image/svg+xml;charset=utf-8," + encodeURIComponent(part));
+        const c = document.createElement("canvas");
+        c.width = tw; c.height = th;
+        const g = c.getContext("2d");
+        if (!g) throw new Error("Could not rasterise diagram");
+        g.fillStyle = "#ffffff";
+        g.fillRect(0, 0, tw, th);
+        g.drawImage(img, 0, 0, tw, th);
+        list.push({ x, y, w: tw, h: th, data: c.toDataURL("image/png") });
+        c.width = 0; c.height = 0;
+      }
+    }
+    return { W, H, list };
+  }
+
   let _logo = null;
   function loadLogo() {
     if (_logo) return _logo;
@@ -286,9 +334,12 @@
     for (const mode of ["data", "power"]) {
       y = newPage(mode, mode === "data" ? "DATA WIRING DIAGRAM" : `POWER WIRING DIAGRAM (${(r.power && r.power.volts) || 120} VAC ${(r.power && r.power.breakerA) || 20} A)`);
       const svg = window.IVSRender.buildSvg(r, mode, { theme: "light" });
-      const cv = await svgToCanvas(svg, 3000);
-      const availW = PW - 2 * M, availH = PH - y - 30; const s = Math.min(availW / cv.width, availH / cv.height);
-      doc.addImage(cv.toDataURL("image/png"), "PNG", M + (availW - cv.width * s) / 2, y, cv.width * s, cv.height * s, undefined, "FAST");
+      const tiles = await svgToDiagramTiles(svg, diagramRasterWidth(svg));
+      const availW = PW - 2 * M, availH = PH - y - 30; const s = Math.min(availW / tiles.W, availH / tiles.H);
+      const ox = M + (availW - tiles.W * s) / 2;
+      tiles.list.forEach((t) => {
+        doc.addImage(t.data, "PNG", ox + t.x * s, y + t.y * s, t.w * s, t.h * s, undefined, "FAST");
+      });
       y = newPage(mode, mode === "data" ? "DATA LEGEND" : "POWER LEGEND");
       if (mode === "data" && r.brand === "samsung") {
         doc.setFont("helvetica", "bold"); doc.setFontSize(10); doc.text("S-Boxes and I/G cards", M, y); doc.setFont("helvetica", "normal"); doc.setFontSize(8.5);
